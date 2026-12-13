@@ -1,7 +1,11 @@
 // Proxy serverless Vercel untuk Gemini. API key disimpan di Environment Variable
 // GEMINI_API_KEY (Vercel -> Settings -> Environment Variables), tidak pernah dikirim ke browser.
 
-const ALLOWED_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+const ALLOWED_MODELS = [
+  'gemini-3.8-flash',     // sesuai saran Google di pesan error
+  'gemini-2.5-flash',
+  'gemini-2.5-flash-lite'
+];
 const MAX_BODY_CHARS = 4 * 1024 * 1024; // ±4 MB (foto struk yang sudah dikompres)
 const WINDOW_MS = 60 * 1000;
 const MAX_REQ_PER_WINDOW = 20; // per IP per menit (best-effort, in-memory)
