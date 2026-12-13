@@ -37,9 +37,6 @@ window.AssistantPage = {
                 <h1 class="font-display text-base md:text-lg font-bold text-slate-800">AI Assistant Syariah</h1>
                 <p class="text-[11px] md:text-xs text-emerald-700 font-medium">Didukung Gemini &bull; Khusus keuangan & hukum dasar keuangan syariah</p>
               </div>
-              <button type="button" id="btn-ai-settings" class="shrink-0 px-2.5 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-[11px] font-semibold text-slate-600">
-                ${window.getGeminiApiKey && window.getGeminiApiKey() ? 'API Key &#10003;' : 'Atur API Key'}
-              </button>
             </div>
 
             <!-- Disclaimer Edukasi -->
@@ -173,24 +170,12 @@ window.AssistantPage = {
       const res = await GS.askFinancialQuestion(q, history);
       this.pushAi(res.text, res.principle);
     } catch (err) {
-      if (err.message === 'NO_GEMINI_KEY') {
-        // Server belum punya key & pengguna belum memasukkan key sendiri
-        this.messages.pop();
-        this.isLoading = false;
-        this.refresh();
-        H.showToast('Masukkan API Key Gemini terlebih dahulu.', 'warning');
-        GS.openKeySettings(() => {
-          window.BarakahApp.renderCurrentPage();
-          if (window.getGeminiApiKey()) this.sendQuestion(q);
-        });
-        return;
-      }
       console.error('Gemini error:', err);
       let msg = 'Maaf, terjadi kendala saat menghubungi asisten. Silakan coba lagi.';
       if (err.message === 'NETWORK') msg = 'Tidak dapat terhubung ke internet/Gemini. Periksa koneksi Anda lalu coba lagi.';
       else if (err.status === 429) msg = 'Kuota Gemini sedang penuh. Tunggu beberapa saat lalu coba lagi.';
-      else if (err.status === 400 || err.status === 403) msg = 'API Key Gemini tidak valid atau tidak punya akses. Periksa lewat tombol "API Key".';
-      if (err.message && err.message !== 'NETWORK') msg += '\n\nDetail dari Google: ' + err.message;
+      else if (err.message === 'NO_SERVER_KEY') msg = 'Layanan AI belum dikonfigurasi di server. Hubungi pengelola aplikasi.';
+      if (err.message && err.message !== 'NETWORK' && err.message !== 'NO_SERVER_KEY') msg += '\n\nDetail dari Google: ' + err.message;
       this.pushAi(msg);
     } finally {
       this.isLoading = false;
@@ -207,10 +192,6 @@ window.AssistantPage = {
 
   mount() {
     if (this.messages.length === 0) this.messages = [this.welcomeMessage()];
-
-    document.getElementById('btn-ai-settings')?.addEventListener('click', () => {
-      window.GeminiService.openKeySettings(() => window.BarakahApp.renderCurrentPage());
-    });
 
     document.querySelectorAll('[data-ai-suggest]').forEach((btn) => {
       btn.addEventListener('click', () => {

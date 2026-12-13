@@ -54,47 +54,40 @@ ATURAN TAMBAHAN:
   },
 
   // Model dipilih otomatis; jika tidak tersedia untuk key ini, coba model berikutnya.
-  MODELS: ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'],
+  MODELS: ['gemini-3.8-flash', 'gemini-2.5-flash'],
 
-  // Jika pengguna punya API Key sendiri -> langsung ke Gemini.
-  // Jika tidak -> lewat proxy server (/api/gemini) yang memakai key milik server.
-  async _post(apiKey, payload) {
-    let lastErr = null;
+  // Semua permintaan lewat proxy server (/api/gemini) yang memakai key milik server.
+  // Pengguna tidak perlu memasukkan API Key apa pun.
+  async _post(_unused, payload) {
+    let firstErr = null;
     for (const model of this.MODELS) {
-      // thinkingConfig hanya didukung seri 2.5
+      // thinkingConfig (thinkingBudget) hanya didukung seri 2.5
       const body = JSON.parse(JSON.stringify(payload));
       if (!/gemini-2\.5/.test(model) && body.generationConfig) delete body.generationConfig.thinkingConfig;
 
       let response;
       try {
-        if (apiKey) {
-          response = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-            { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
-          );
-        } else {
-          response = await fetch('/api/gemini', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ model, payload: body })
-          });
-        }
+        response = await fetch('/api/gemini', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model, payload: body })
+        });
       } catch (e) {
-        throw new Error(apiKey ? 'NETWORK' : 'NO_GEMINI_KEY');
+        throw new Error('NETWORK');
       }
       if (response.ok) return response.json();
 
       const errData = await response.json().catch(() => null);
       // Proxy tidak ada (mis. dijalankan lokal) atau key server belum diatur
-      if (!apiKey && (!errData || errData?.error?.message === 'NO_SERVER_KEY')) throw new Error('NO_GEMINI_KEY');
+      if (!errData || errData?.error?.message === 'NO_SERVER_KEY') throw new Error('NO_SERVER_KEY');
 
       const err = new Error(errData?.error?.message || `HTTP ${response.status}`);
       err.status = response.status;
-      lastErr = err;
+      if (!firstErr) firstErr = err;
       // Lanjut ke model cadangan jika model tidak ditemukan atau sedang sibuk
       if (response.status !== 404 && response.status !== 503) throw err;
     }
-    throw lastErr || new Error('API_ERROR');
+    throw firstErr || new Error('API_ERROR');
   },
 
   _textOf(data) {
@@ -123,9 +116,7 @@ ATURAN TAMBAHAN:
    * @returns {{inScope:boolean, text:string, principle:string}}
    */
   async askFinancialQuestion(question, history = []) {
-    const apiKey = window.getGeminiApiKey ? window.getGeminiApiKey() : '';
-
-    const contents = history
+        const contents = history
       .filter((m) => m.text && m.text.trim())
       .slice(-6)
       .map((m) => ({
@@ -134,7 +125,7 @@ ATURAN TAMBAHAN:
       }));
     contents.push({ role: 'user', parts: [{ text: question.slice(0, 1500) }] });
 
-    const data = await this._post(apiKey, {
+    const data = await this._post(null, {
       systemInstruction: { parts: [{ text: this.SYSTEM_INSTRUCTION }] },
       contents,
       generationConfig: {
@@ -165,9 +156,7 @@ ATURAN TAMBAHAN:
    * @returns {{ok:true, data:{amount:number, category:string, note:string, date:string}} | {ok:false, reason:string}}
    */
   async scanReceiptImage(base64DataUrl) {
-    const apiKey = window.getGeminiApiKey ? window.getGeminiApiKey() : '';
-
-    const match = String(base64DataUrl).match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+        const match = String(base64DataUrl).match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
     if (!match) return { ok: false, reason: 'BAD_IMAGE' };
 
     const prompt = `Kamu membaca foto struk/nota/bukti pembayaran berbahasa Indonesia.
@@ -181,7 +170,7 @@ Jika struk, ekstrak:
 
     let data;
     try {
-      data = await this._post(apiKey, {
+      data = await this._post(null, {
         contents: [
           {
             role: 'user',
@@ -208,7 +197,7 @@ Jika struk, ekstrak:
         }
       });
     } catch (e) {
-      const reason = e.message === 'NETWORK' ? 'NETWORK' : e.message === 'NO_GEMINI_KEY' ? 'NO_GEMINI_KEY' : 'API_ERROR';
+      const reason = e.message === 'NETWORK' ? 'NETWORK' : e.message === 'NO_SERVER_KEY' ? 'NO_SERVER_KEY' : 'API_ERROR';
       return { ok: false, reason, detail: e.message };
     }
 
@@ -230,53 +219,5 @@ Jika struk, ekstrak:
         ribaHint: Boolean(parsed.riba_hint)
       }
     };
-  },
-
-  // Modal pengaturan API Key Gemini (disimpan di localStorage perangkat ini)
-  openKeySettings(onSaved) {
-    const H = window.BarakahHelpers;
-    const current = localStorage.getItem('barakahku_gemini_api_key') || '';
-    H.openModal(`
-      <div class="bg-white w-full max-w-[400px] rounded-t-3xl md:rounded-3xl p-5 shadow-2xl animate-page">
-        <div class="flex items-center justify-between mb-3">
-          <h3 class="font-display text-sm font-bold text-slate-800">Pengaturan Gemini AI</h3>
-          <button type="button" id="close-key-modal" class="text-xs text-slate-400 hover:text-slate-600">Tutup</button>
-        </div>
-        <form id="gemini-key-form" class="space-y-3">
-          <div>
-            <label class="block text-xs font-semibold text-slate-600 mb-1.5">Gemini API Key</label>
-            <input type="password" id="inp-gemini-key" value="${H.escapeHtml(current)}" autocomplete="off" placeholder="AIza..."
-              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-700" />
-            <p class="text-[11px] text-slate-500 mt-1.5 leading-relaxed">
-              Dapatkan gratis di <a class="text-emerald-700 underline" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>.
-              Kunci hanya disimpan di browser perangkat ini.
-            </p>
-          </div>
-          <div class="grid grid-cols-2 gap-2.5">
-            <button type="button" id="clear-key-btn" class="py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">Hapus Kunci</button>
-            <button type="submit" class="py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-xs font-semibold text-white">Simpan</button>
-          </div>
-        </form>
-      </div>
-    `);
-    document.getElementById('close-key-modal')?.addEventListener('click', () => H.closeModal());
-    document.getElementById('clear-key-btn')?.addEventListener('click', () => {
-      localStorage.removeItem('barakahku_gemini_api_key');
-      H.closeModal();
-      H.showToast('API Key dihapus.', 'info');
-      if (onSaved) onSaved();
-    });
-    document.getElementById('gemini-key-form')?.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const val = document.getElementById('inp-gemini-key')?.value.trim();
-      if (!val) {
-        H.showToast('Masukkan API Key terlebih dahulu.', 'warning');
-        return;
-      }
-      localStorage.setItem('barakahku_gemini_api_key', val);
-      H.closeModal();
-      H.showToast('API Key Gemini tersimpan.');
-      if (onSaved) onSaved();
-    });
   }
 };

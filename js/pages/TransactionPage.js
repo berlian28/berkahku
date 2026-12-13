@@ -403,12 +403,12 @@ window.TransactionPage = {
 
     const showError = (dataUrl, reason) => {
       const msgs = {
-        NO_GEMINI_KEY: 'API Key Gemini belum diatur. Atur dulu agar AI bisa membaca struk.',
+        NO_SERVER_KEY: 'Layanan AI belum dikonfigurasi di server. Silakan isi manual dulu.',
         NOT_RECEIPT: 'Gambar ini tidak tampak seperti struk/nota. Coba foto struk yang lebih jelas.',
         NO_AMOUNT: 'Total pembayaran tidak terbaca. Foto ulang dengan pencahayaan lebih baik.',
         UNREADABLE: 'Hasil AI tidak bisa dipahami. Coba scan ulang.',
         NETWORK: 'Tidak dapat terhubung ke Gemini. Periksa koneksi internet Anda.',
-        API_ERROR: 'Gemini menolak permintaan (API Key tidak valid atau kuota habis).',
+        API_ERROR: 'Layanan AI sedang bermasalah atau kuota habis. Coba lagi nanti atau isi manual.',
         BAD_IMAGE: 'Format gambar tidak didukung.'
       };
       H.openModal(
@@ -417,20 +417,13 @@ window.TransactionPage = {
         <p class="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-3 mt-3 leading-relaxed">${H.escapeHtml(msgs[reason] || 'Scan gagal.')}</p>
         <div class="grid grid-cols-2 gap-2 mt-3">
           <button type="button" id="scan-retry-btn" class="py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">Coba Lagi</button>
-          ${
-            reason === 'NO_GEMINI_KEY' || reason === 'API_ERROR'
-              ? '<button type="button" id="scan-key-btn" class="py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold">Atur API Key</button>'
-              : '<button type="button" id="scan-manual-btn" class="py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold">Isi Manual</button>'
-          }
+          <button type="button" id="scan-manual-btn" class="py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold">Isi Manual</button>
         </div>
       `)
       );
       bindClose();
       document.getElementById('scan-retry-btn')?.addEventListener('click', showPick);
       document.getElementById('scan-manual-btn')?.addEventListener('click', closeAll);
-      document.getElementById('scan-key-btn')?.addEventListener('click', () =>
-        window.GeminiService.openKeySettings(() => self.openScanModal())
-      );
     };
 
     showPick();
