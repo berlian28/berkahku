@@ -36,7 +36,7 @@ DI LUAR LINGKUP (in_scope = false):
 
 FORMAT KELUARAN (JSON):
 - in_scope: true/false sesuai klasifikasi.
-- answer: jika in_scope=true, jawaban ramah, terstruktur, ringkas (maks ± 220 kata), bahasa Indonesia, boleh memakai **tebal** dan daftar bernomor/bertanda "-". Jelaskan hukum/prinsip syariahnya dan beri langkah praktis. Jika para ulama berbeda pendapat, sebutkan singkat. Jika in_scope=false, isi dengan string kosong.
+- answer: jika in_scope=true, jawaban ramah, terstruktur, SANGAT ringkas dan langsung ke inti (maks ± 120 kata, 1 paragraf pendek atau 3-4 poin), bahasa Indonesia, boleh memakai **tebal** dan daftar bernomor/bertanda "-". Jelaskan hukum/prinsip syariahnya dan beri langkah praktis. Jika para ulama berbeda pendapat, sebutkan singkat. Jika in_scope=false, isi dengan string kosong.
 - principle: jika in_scope=true, rujukan prinsip singkat (ayat Al-Qur'an, hadits, kaidah fikih, atau fatwa DSN-MUI) yang benar-benar kamu yakini ada; JANGAN mengarang nomor ayat/fatwa. Jika in_scope=false, string kosong.
 
 ATURAN TAMBAHAN:
@@ -54,30 +54,45 @@ ATURAN TAMBAHAN:
   },
 
   // Model dipilih otomatis; jika tidak tersedia untuk key ini, coba model berikutnya.
-  MODELS: ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash'],
+  MODELS: ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'],
 
+  // Jika pengguna punya API Key sendiri -> langsung ke Gemini.
+  // Jika tidak -> lewat proxy server (/api/gemini) yang memakai key milik server.
   async _post(apiKey, payload) {
     let lastErr = null;
     for (const model of this.MODELS) {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      // thinkingConfig hanya didukung seri 2.5
+      const body = JSON.parse(JSON.stringify(payload));
+      if (!/gemini-2\.5/.test(model) && body.generationConfig) delete body.generationConfig.thinkingConfig;
+
       let response;
       try {
-        response = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
+        if (apiKey) {
+          response = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+            { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+          );
+        } else {
+          response = await fetch('/api/gemini', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model, payload: body })
+          });
+        }
       } catch (e) {
-        throw new Error('NETWORK');
+        throw new Error(apiKey ? 'NETWORK' : 'NO_GEMINI_KEY');
       }
       if (response.ok) return response.json();
 
-      const errData = await response.json().catch(() => ({}));
+      const errData = await response.json().catch(() => null);
+      // Proxy tidak ada (mis. dijalankan lokal) atau key server belum diatur
+      if (!apiKey && (!errData || errData?.error?.message === 'NO_SERVER_KEY')) throw new Error('NO_GEMINI_KEY');
+
       const err = new Error(errData?.error?.message || `HTTP ${response.status}`);
       err.status = response.status;
       lastErr = err;
-      // Hanya lanjut ke model lain jika model tidak ditemukan / tidak didukung
-      if (response.status !== 404) throw err;
+      // Lanjut ke model cadangan jika model tidak ditemukan atau sedang sibuk
+      if (response.status !== 404 && response.status !== 503) throw err;
     }
     throw lastErr || new Error('API_ERROR');
   },
@@ -109,11 +124,10 @@ ATURAN TAMBAHAN:
    */
   async askFinancialQuestion(question, history = []) {
     const apiKey = window.getGeminiApiKey ? window.getGeminiApiKey() : '';
-    if (!apiKey) throw new Error('NO_GEMINI_KEY');
 
     const contents = history
       .filter((m) => m.text && m.text.trim())
-      .slice(-8)
+      .slice(-6)
       .map((m) => ({
         role: m.sender === 'user' ? 'user' : 'model',
         parts: [{ text: m.text.slice(0, 1200) }]
@@ -125,10 +139,10 @@ ATURAN TAMBAHAN:
       contents,
       generationConfig: {
         temperature: 0.3,
-        maxOutputTokens: 2500,
+        maxOutputTokens: 1000,
         responseMimeType: 'application/json',
         responseSchema: this.RESPONSE_SCHEMA,
-        thinkingConfig: { thinkingBudget: 512 }
+        thinkingConfig: { thinkingBudget: 0 }
       }
     });
 
@@ -152,7 +166,6 @@ ATURAN TAMBAHAN:
    */
   async scanReceiptImage(base64DataUrl) {
     const apiKey = window.getGeminiApiKey ? window.getGeminiApiKey() : '';
-    if (!apiKey) return { ok: false, reason: 'NO_GEMINI_KEY' };
 
     const match = String(base64DataUrl).match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
     if (!match) return { ok: false, reason: 'BAD_IMAGE' };
@@ -195,7 +208,8 @@ Jika struk, ekstrak:
         }
       });
     } catch (e) {
-      return { ok: false, reason: e.message === 'NETWORK' ? 'NETWORK' : 'API_ERROR', detail: e.message };
+      const reason = e.message === 'NETWORK' ? 'NETWORK' : e.message === 'NO_GEMINI_KEY' ? 'NO_GEMINI_KEY' : 'API_ERROR';
+      return { ok: false, reason, detail: e.message };
     }
 
     const parsed = this._parseJson(this._textOf(data));

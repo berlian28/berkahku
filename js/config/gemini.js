@@ -1,7 +1,7 @@
-@'
 // Konfigurasi Gemini API untuk BarakahKu
-// Biarkan apiKey kosong. Masukkan key lewat tombol "Atur API Key" di halaman Asisten.
+// Cukup isi API Key di sini, atau masukkan lewat tombol "Atur API Key" di halaman Asisten.
 // Dapatkan API Key gratis di: https://aistudio.google.com/apikey
+// (Model dipilih otomatis oleh aplikasi.)
 
 window.GEMINI_CONFIG = {
   apiKey: ''
@@ -15,4 +15,3 @@ window.getGeminiApiKey = function () {
   }
   return '';
 };
-'@ | Set-Content -Encoding UTF8 js\config\gemini.js

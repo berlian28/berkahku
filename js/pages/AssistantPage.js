@@ -164,16 +164,6 @@ window.AssistantPage = {
       return;
     }
 
-    // Perlu API Key Gemini: jika belum ada, minta pengguna memasukkannya lalu kirim ulang
-    if (!(window.getGeminiApiKey && window.getGeminiApiKey())) {
-      H.showToast('Masukkan API Key Gemini terlebih dahulu.', 'warning');
-      GS.openKeySettings(() => {
-        window.BarakahApp.renderCurrentPage();
-        if (window.getGeminiApiKey()) this.sendQuestion(q);
-      });
-      return;
-    }
-
     const history = this.messages.slice(1); // tanpa pesan sambutan
     this.messages.push({ sender: 'user', text: q });
     this.isLoading = true;
@@ -183,6 +173,18 @@ window.AssistantPage = {
       const res = await GS.askFinancialQuestion(q, history);
       this.pushAi(res.text, res.principle);
     } catch (err) {
+      if (err.message === 'NO_GEMINI_KEY') {
+        // Server belum punya key & pengguna belum memasukkan key sendiri
+        this.messages.pop();
+        this.isLoading = false;
+        this.refresh();
+        H.showToast('Masukkan API Key Gemini terlebih dahulu.', 'warning');
+        GS.openKeySettings(() => {
+          window.BarakahApp.renderCurrentPage();
+          if (window.getGeminiApiKey()) this.sendQuestion(q);
+        });
+        return;
+      }
       console.error('Gemini error:', err);
       let msg = 'Maaf, terjadi kendala saat menghubungi asisten. Silakan coba lagi.';
       if (err.message === 'NETWORK') msg = 'Tidak dapat terhubung ke internet/Gemini. Periksa koneksi Anda lalu coba lagi.';
